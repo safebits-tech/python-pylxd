@@ -1,2 +1,3 @@
 fix-install.patch
 skip-wsp4y.patch
+Fix-six.PY34-into-six.PY3.patch
