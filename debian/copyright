@@ -4,6 +4,9 @@ Source: https://github.com/lxc/pylxd
 
 Files: *
 Copyright: (c) 2015-2016, Canonical Ltd
+           (c) 2015, Mirantis inc.
+           (c) 2013, Hewlett-Packard Development Company, L.P.
+           (c) 2013, OpenStack Foundation
 License: Apache-2
 
 Files: debian/*
