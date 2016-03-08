@@ -37,5 +37,6 @@ endif
 
 override_dh_auto_test:
 ifeq (,$(findstring nocheck, $(DEB_BUILD_OPTIONS)))
-	nosetests pylxd.deprecated.tests
+	nosetests -v pylxd.deprecated.tests
+	nosetests3 -v pylxd.deprecated.tests
 endif
