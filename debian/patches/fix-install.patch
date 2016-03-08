@@ -1,0 +1,19 @@
+Description: Fix install
+ The requests and requests-unixsocket setup_requires= in setup.py are annoying,
+ because needed at clean time. This patch removes them, and it's not a problem
+ since we have the Debian (build-)dependencies.
+Author: Chuck Short <zulcss@ubuntu.com>
+Forwarded: not-needed
+Last-Update: 2016-03-03
+
+diff -Naurp pylxd-2.0.0.0b1.orig/setup.py pylxd-2.0.0.0b1/setup.py
+--- pylxd-2.0.0.0b1.orig/setup.py	2016-02-15 11:54:56.000000000 -0500
++++ pylxd-2.0.0.0b1/setup.py	2016-02-17 21:38:07.237112960 -0500
+@@ -27,7 +27,5 @@ except ImportError:
+ setuptools.setup(
+     setup_requires=[
+         'pbr>=1.8',
+-        'requests!=2.8.0,>=2.5.2',
+-        'requests-unixsocket==0.1.4',
+     ],
+     pbr=True)
