@@ -6,7 +6,6 @@ python-pylxd (2.0.0~b1-3) UNRELEASED; urgency=medium
 
   [ Daniel Baumann ]
   * Updating vcs fields.
-  * Updating copyright format url.
   * Updating maintainer field.
   * Running wrap-and-sort -bast.
 
