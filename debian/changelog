@@ -8,6 +8,7 @@ python-pylxd (2.0.0~b1-3) UNRELEASED; urgency=medium
   * Updating vcs fields.
   * Updating copyright format url.
   * Updating maintainer field.
+  * Running wrap-and-sort -bast.
 
  -- Ondřej Nový <novy@ondrej.org>  Sat, 09 Apr 2016 19:30:51 +0200
 
