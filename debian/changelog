@@ -13,6 +13,7 @@ python-pylxd (2.0.0~b1-3) UNRELEASED; urgency=medium
     developers dotfiles.
   * Updating standards version to 4.0.1.
   * Deprecating priority extra as per policy 4.0.1.
+  * Updating standards version to 4.1.0.
 
  -- Ondřej Nový <novy@ondrej.org>  Sat, 09 Apr 2016 19:30:51 +0200
 
