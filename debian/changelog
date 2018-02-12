@@ -15,6 +15,9 @@ python-pylxd (2.0.0~b1-3) UNRELEASED; urgency=medium
   * Deprecating priority extra as per policy 4.0.1.
   * Updating standards version to 4.1.0.
 
+  [ Ondřej Nový ]
+  * d/control: Set Vcs-* to salsa.debian.org
+
  -- Ondřej Nový <novy@ondrej.org>  Sat, 09 Apr 2016 19:30:51 +0200
 
 python-pylxd (2.0.0~b1-2) unstable; urgency=medium
