@@ -4,6 +4,7 @@ python-pylxd (2.0.0~b1-3) UNRELEASED; urgency=medium
   * Standards-Version is 3.9.8 now (no change)
   * d/rules: Changed UPSTREAM_GIT protocol to https
   * d/control: Use team+openstack@tracker.debian.org as maintainer
+  * Use debhelper-compat instead of debian/compat.
 
   [ Daniel Baumann ]
   * Updating vcs fields.
