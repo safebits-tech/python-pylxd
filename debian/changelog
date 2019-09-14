@@ -15,10 +15,9 @@ python-pylxd (2.2.10-1) unstable; urgency=medium
   * Deprecating priority extra as per policy 4.0.1.
   * Updating standards version to 4.1.0.
 
-  [ Ondřej Nový ]
-
   [ Thomas Goirand ]
-  * New upstream release.
+  * New upstream release (Closes: #914481).
+  * Removed Python 2 support (Closes: #938074).
 
  -- Thomas Goirand <zigo@debian.org>  Sat, 14 Sep 2019 02:09:53 +0200
 
