@@ -11,6 +11,11 @@
 #    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
 #    License for the specific language governing permissions and limitations
 #    under the License.
+import hashlib
+import time
+
+from pylxd import exceptions
+
 from integration.testing import create_busybox_image, IntegrationTestCase
 
 
@@ -31,6 +36,9 @@ class TestImages(IntegrationTestCase):
         fingerprint, _ = self.create_image()
         self.addCleanup(self.delete_image, fingerprint)
 
+        # XXX: rockstar (02 Jun 2016) - This seems to have a failure
+        # of some sort. This is a hack.
+        time.sleep(5)
         images = self.client.images.all()
 
         self.assertIn(fingerprint, [image.fingerprint for image in images])
@@ -40,8 +48,9 @@ class TestImages(IntegrationTestCase):
         path, fingerprint = create_busybox_image()
         self.addCleanup(self.delete_image, fingerprint)
 
-        with open(path) as f:
-            image = self.client.images.create(f.read(), wait=True)
+        with open(path, 'rb') as f:
+            data = f.read()
+            image = self.client.images.create(data, wait=True)
 
         self.assertEqual(fingerprint, image.fingerprint)
 
@@ -58,18 +67,26 @@ class TestImage(IntegrationTestCase):
         super(TestImage, self).tearDown()
         self.delete_image(self.image.fingerprint)
 
-    def test_update(self):
+    def test_save(self):
         """The image properties are updated."""
         description = 'an description'
         self.image.properties['description'] = description
-        self.image.update()
+        self.image.save()
 
         image = self.client.images.get(self.image.fingerprint)
         self.assertEqual(description, image.properties['description'])
 
     def test_delete(self):
         """The image is deleted."""
-        self.image.delete()
+        self.image.delete(wait=True)
 
         self.assertRaises(
-            NameError, self.client.images.get, self.image.fingerprint)
+            exceptions.LXDAPIException,
+            self.client.images.get, self.image.fingerprint)
+
+    def test_export(self):
+        """The image is successfully exported."""
+        data = self.image.export().read()
+        data_sha = hashlib.sha256(data).hexdigest()
+
+        self.assertEqual(self.image.fingerprint, data_sha)

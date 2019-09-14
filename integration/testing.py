@@ -11,11 +11,14 @@
 #    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
 #    License for the specific language governing permissions and limitations
 #    under the License.
-import uuid
+import random
+import string
 import unittest
+import uuid
 
-from pylxd.client import Client
 from integration.busybox import create_busybox_image
+from pylxd import exceptions
+from pylxd.client import Client
 
 
 class IntegrationTestCase(unittest.TestCase):
@@ -27,6 +30,7 @@ class IntegrationTestCase(unittest.TestCase):
         self.lxd = self.client.api
 
     def generate_object_name(self):
+        """Generate a random object name."""
         # Underscores are not allowed in container names.
         test = self.id().split('.')[-1].replace('_', '')
         rando = str(uuid.uuid1()).split('-')[-1]
@@ -34,15 +38,17 @@ class IntegrationTestCase(unittest.TestCase):
 
     def create_container(self):
         """Create a container in lxd."""
+        fingerprint, alias = self.create_image()
+
         name = self.generate_object_name()
         machine = {
             'name': name,
-            'architecture': 2,
+            'architecture': '2',
             'profiles': ['default'],
             'ephemeral': False,
             'config': {'limits.cpu': '2'},
             'source': {'type': 'image',
-                       'alias': 'busybox'},
+                       'alias': alias},
         }
         result = self.lxd['containers'].post(json=machine)
         operation_uuid = result.json()['operation'].split('/')[-1]
@@ -56,9 +62,19 @@ class IntegrationTestCase(unittest.TestCase):
         # enforce is a hack. There's a race somewhere in the delete.
         # To ensure we don't get an infinite loop, let's count.
         count = 0
-        result = self.lxd['containers'][name].delete()
-        while enforce and result.status_code == 404 and count < 10:
+        try:
             result = self.lxd['containers'][name].delete()
+        except exceptions.LXDAPIException as e:
+            if e.response.status_code in (400, 404):
+                return
+            raise
+        while enforce and result.status_code == 404 and count < 10:
+            try:
+                result = self.lxd['containers'][name].delete()
+            except exceptions.LXDAPIException as e:
+                if e.response.status_code in (400, 404):
+                    return
+                raise
             count += 1
         try:
             operation_uuid = result.json()['operation'].split('/')[-1]
@@ -89,9 +105,15 @@ class IntegrationTestCase(unittest.TestCase):
 
     def delete_image(self, fingerprint):
         """Delete an image in lxd."""
-        self.lxd.images[fingerprint].delete()
+        try:
+            self.lxd.images[fingerprint].delete()
+        except exceptions.LXDAPIException as e:
+            if e.response.status_code == 404:
+                return
+            raise
 
     def create_profile(self):
+        """Create a profile."""
         name = self.generate_object_name()
         config = {'limits.memory': '1GB'}
         self.lxd.profiles.post(json={
@@ -101,7 +123,28 @@ class IntegrationTestCase(unittest.TestCase):
         return name
 
     def delete_profile(self, name):
-        self.lxd.profiles[name].delete()
+        """Delete a profile."""
+        try:
+            self.lxd.profiles[name].delete()
+        except exceptions.LXDAPIException as e:
+            if e.response.status_code == 404:
+                return
+            raise
+
+    def create_network(self):
+        # get interface name in format xxx0
+        name = ''.join(random.sample(string.ascii_lowercase, 3)) + '0'
+        self.lxd.networks.post(json={
+            'name': name,
+            'config': {},
+        })
+        return name
+
+    def delete_network(self, name):
+        try:
+            self.lxd.networks[name].delete()
+        except exceptions.NotFound:
+            pass
 
     def assertCommon(self, response):
         """Assert common LXD responses.

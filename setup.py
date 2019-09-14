@@ -27,7 +27,10 @@ except ImportError:
 setuptools.setup(
     setup_requires=[
         'pbr>=1.8',
-        'requests!=2.8.0,>=2.5.2',
-        'requests-unixsocket==0.1.4',
+    ],
+    install_requires=[
+        'requests>=2.20.0',
+        # >= 0.1.5 needed for HTTP_PROXY support
+        'requests-unixsocket>=0.1.5',
     ],
     pbr=True)

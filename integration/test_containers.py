@@ -11,11 +11,14 @@
 #    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
 #    License for the specific language governing permissions and limitations
 #    under the License.
+import unittest
+
+from pylxd import exceptions
 from integration.testing import IntegrationTestCase
 
 
 class TestContainers(IntegrationTestCase):
-    """Tests for `Client.containers`"""
+    """Tests for `Client.containers`."""
 
     def test_get(self):
         """A container is fetched by name."""
@@ -33,19 +36,19 @@ class TestContainers(IntegrationTestCase):
 
         containers = self.client.containers.all()
 
-        self.assertEqual(1, len(containers))
-        self.assertEqual(name, containers[0].name)
+        self.assertIn(name, [c.name for c in containers])
 
     def test_create(self):
         """Creates and returns a new container."""
+        _, alias = self.create_image()
         config = {
             'name': 'an-container',
-            'architecture': 2,
+            'architecture': '2',
             'profiles': ['default'],
             'ephemeral': True,
             'config': {'limits.cpu': '2'},
             'source': {'type': 'image',
-                       'alias': 'busybox'},
+                       'alias': alias},
         }
         self.addCleanup(self.delete_container, config['name'])
 
@@ -66,10 +69,10 @@ class TestContainer(IntegrationTestCase):
         super(TestContainer, self).tearDown()
         self.delete_container(self.container.name)
 
-    def test_update(self):
+    def test_save(self):
         """The container is updated to a new config."""
         self.container.config['limits.cpu'] = '1'
-        self.container.update(wait=True)
+        self.container.save(wait=True)
 
         self.assertEqual('1', self.container.config['limits.cpu'])
         container = self.client.containers.get(self.container.name)
@@ -89,7 +92,8 @@ class TestContainer(IntegrationTestCase):
         self.container.delete(wait=True)
 
         self.assertRaises(
-            NameError, self.client.containers.get, self.container.name)
+            exceptions.LXDAPIException,
+            self.client.containers.get, self.container.name)
 
     def test_start_stop(self):
         """The container is started and then stopped."""
@@ -98,44 +102,45 @@ class TestContainer(IntegrationTestCase):
         # to test what we need.
         self.container.start(wait=True)
 
-        self.assertEqual('Running', self.container.status['status'])
+        self.assertEqual('Running', self.container.status)
         container = self.client.containers.get(self.container.name)
-        self.assertEqual('Running', container.status['status'])
+        self.assertEqual('Running', container.status)
 
         self.container.stop(wait=True)
 
-        self.assertEqual('Stopped', self.container.status['status'])
+        self.assertEqual('Stopped', self.container.status)
         container = self.client.containers.get(self.container.name)
-        self.assertEqual('Stopped', container.status['status'])
+        self.assertEqual('Stopped', container.status)
 
     def test_snapshot(self):
         """A container snapshot is made, renamed, and deleted."""
         # NOTE: rockstar (15 Feb 2016) - Once again, multiple things
         # asserted in the same test.
         name = 'an-snapshot'
-        self.container.snapshot(name, wait=True)
+        snapshot = self.container.snapshots.create(name, wait=True)
 
-        self.assertEqual([name], self.container.list_snapshots())
+        self.assertEqual(
+            [name], [s.name for s in self.container.snapshots.all()])
 
         new_name = 'an-other-snapshot'
-        self.container.rename_snapshot(name, new_name, wait=True)
+        snapshot.rename(new_name, wait=True)
 
-        self.assertEqual([new_name], self.container.list_snapshots())
+        self.assertEqual(
+            [new_name], [s.name for s in self.container.snapshots.all()])
 
-        self.container.delete_snapshot(new_name, wait=True)
+        snapshot.delete(wait=True)
 
-        self.assertEqual([], self.container.list_snapshots())
+        self.assertEqual([], self.container.snapshots.all())
 
     def test_put_get_file(self):
         """A file is written to the container and then read."""
         filepath = '/tmp/an_file'
-        data = 'abcdef'
+        data = b'abcdef'
 
-        retval = self.container.put_file(filepath, data)
+        # raises an exception if this fails.
+        self.container.files.put(filepath, data)
 
-        self.assertTrue(retval)
-
-        contents = self.container.get_file(filepath)
+        contents = self.container.files.get(filepath)
 
         self.assertEqual(data, contents)
 
@@ -144,4 +149,125 @@ class TestContainer(IntegrationTestCase):
         self.container.start(wait=True)
         self.addCleanup(self.container.stop, wait=True)
 
-        self.container.execute('ls /')
+        result = self.container.execute(['echo', 'test'])
+
+        self.assertEqual(0, result.exit_code)
+        self.assertEqual('test\n', result.stdout)
+        self.assertEqual('', result.stderr)
+
+    def test_execute_no_decode(self):
+        """A command is executed on the container that isn't utf-8 decodable
+        """
+        self.container.start(wait=True)
+        self.addCleanup(self.container.stop, wait=True)
+
+        result = self.container.execute(['printf', '\\xff'], decode=None)
+
+        self.assertEqual(0, result.exit_code)
+        self.assertEqual(b'\xff', result.stdout)
+        self.assertEqual(b'', result.stderr)
+
+    def test_execute_force_decode(self):
+        """A command is executed and force output to ascii"""
+        self.container.start(wait=True)
+        self.addCleanup(self.container.stop, wait=True)
+
+        result = self.container.execute(['printf', 'qu\\xe9'], decode=True,
+                                        encoding='latin1')
+
+        self.assertEqual(0, result.exit_code)
+        self.assertEqual('qué', result.stdout)
+        self.assertEqual('', result.stderr)
+
+    def test_execute_pipes(self):
+        """A command receives data from stdin and write to stdout handler"""
+        self.container.start(wait=True)
+        self.addCleanup(self.container.stop, wait=True)
+        test_msg = "Hello world!\n"
+        stdout_msgs = []
+
+        def stdout_handler(msg):
+            stdout_msgs.append(msg)
+
+        result = self.container.execute(
+            ['cat', '-'], stdin_payload=test_msg, stdout_handler=stdout_handler
+        )
+
+        self.assertEqual(0, result.exit_code)
+        self.assertEqual(test_msg, result.stdout)
+        self.assertEqual('', result.stderr)
+        self.assertEqual(stdout_msgs, [test_msg])
+
+    def test_publish(self):
+        """A container is published."""
+        image = self.container.publish(wait=True)
+
+        self.assertIn(
+            image.fingerprint,
+            [i.fingerprint for i in self.client.images.all()])
+
+    # COMMENT gabrik - 29/08/2018:
+    # This test is commented because CRIU does NOT work
+    # in LXD inside LXD
+
+    @unittest.skip("This test is broken as it assumes particular network")
+    def test_migrate_running(self):
+        """A running container is migrated."""
+        from pylxd.client import Client
+        first_host = 'https://10.0.3.111:8443/'
+        second_host = 'https://10.0.3.222:8443/'
+
+        client1 = Client(endpoint=first_host, verify=False)
+        client1.authenticate('password')
+
+        client2 = Client(endpoint=second_host, verify=False)
+        client2.authenticate('password')
+        an_container = \
+            client1.containers.get(self.container.name)
+        an_container.start(wait=True)
+        an_container.sync()
+        an_migrated_container = \
+            an_container.migrate(client2, wait=True)
+
+        self.assertEqual(an_container.name,
+                         an_migrated_container.name)
+        self.assertEqual(client2,
+                         an_migrated_container.client)
+
+    @unittest.skip("This test is broken as it assumes particular network")
+    def test_migrate_local_client(self):
+        """Raise ValueError, cannot migrate from local connection"""
+        from pylxd.client import Client
+
+        second_host = 'https://10.0.3.222:8443/'
+        client2 =\
+            Client(endpoint=second_host, verify=False)
+        client2.authenticate('password')
+
+        self.assertRaises(ValueError,
+                          self.container.migrate, client2)
+
+    @unittest.skip("This test is broken as it assumes particular network")
+    def test_migrate_stopped(self):
+        """A stopped container is migrated."""
+        from pylxd.client import Client
+
+        first_host = 'https://10.0.3.111:8443/'
+        second_host = 'https://10.0.3.222:8443/'
+
+        client1 = \
+            Client(endpoint=first_host, verify=False)
+        client1.authenticate('password')
+
+        client2 = \
+            Client(endpoint=second_host, verify=False)
+        client2.authenticate('password')
+        an_container = \
+            client1.containers.get(self.container.name)
+        an_migrated_container = \
+            an_container.migrate(client2, wait=True)
+
+        self.assertEqual(an_container.name,
+                         an_migrated_container.name)
+        self.assertEqual(client2,
+                         an_migrated_container.client)

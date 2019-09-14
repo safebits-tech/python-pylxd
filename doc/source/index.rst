@@ -4,17 +4,29 @@
    contain the root `toctree` directive.
 
 Welcome to pylxd's documentation!
-========================================================
+=================================
 
 Contents:
 
 .. toctree::
    :maxdepth: 2
 
-   readme
    installation
    usage
+   authentication
+
+   events
+   certificates
+   containers
+   images
+   networks
+   profiles
+   operations
+   storage-pools
+   clustering
+
    contributing
+   api
 
 Indices and tables
 ==================
