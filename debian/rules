@@ -27,5 +27,7 @@ endif
 
 override_dh_auto_test:
 ifeq (,$(findstring nocheck, $(DEB_BUILD_OPTIONS)))
-	nosetests3 -v pylxd.deprecated.tests
+	set -e ; set -x ; for pyvers in $(PYTHON3S); do \
+		python$$pyvers -m pytest -v pylxd/deprecated/tests ; \
+	done
 endif
