@@ -1,3 +1,9 @@
+python-pylxd (2.2.10-3) unstable; urgency=medium
+
+  * Add py3.12-ssl_wrap_socket.patch (Closes: #1058269).
+
+ -- Thomas Goirand <zigo@debian.org>  Tue, 19 Dec 2023 16:26:10 +0100
+
 python-pylxd (2.2.10-2) unstable; urgency=medium
 
   * Switch to pytest form nose (Closes: #1018563).
