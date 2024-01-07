@@ -11,7 +11,9 @@ include /usr/share/openstack-pkg-tools/pkgos.make
 override_dh_auto_clean:
 	rm -rf build
 	rm -rf .testrepository
+	find .  -type d -name __pycache__ -exec rm -r {} \+
 	find . -iname '*.pyc' -delete
+	rm -rf .pytest_cache pylxd.egg-info
 
 override_dh_auto_build:
 	echo "Do nothing..."
