@@ -1,3 +1,9 @@
+python-pylxd (2.2.10-4) unstable; urgency=medium
+
+  * Switch to pybuild (Closes: #1090597).
+
+ -- Thomas Goirand <zigo@debian.org>  Wed, 18 Dec 2024 23:27:46 +0100
+
 python-pylxd (2.2.10-3) unstable; urgency=medium
 
   * Add py3.12-ssl_wrap_socket.patch (Closes: #1058269).
