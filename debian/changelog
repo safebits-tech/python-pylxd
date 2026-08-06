@@ -1,3 +1,10 @@
+python-pylxd (2.4.1-1) noble; urgency=medium
+
+  * New upstream version 2.4.1
+  * Removed no-longer-applicable d/p/py3.12-ssl_wrap_socket.patch
+
+ -- Luci Stanescu <luci@cnix.ro>  Fri, 07 Aug 2026 01:05:10 +0300
+
 python-pylxd (2.2.10-4) unstable; urgency=medium
 
   * Switch to pybuild (Closes: #1090597).
