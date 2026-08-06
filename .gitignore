@@ -5,6 +5,7 @@
 
 # Packages
 /.pc/
+/.pybuild/
 *.egg
 .eggs
 *.egg-info
