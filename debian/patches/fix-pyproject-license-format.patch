@@ -1,0 +1,18 @@
+Description: Use PEP 621-style license field
+Noble does not contain support for PEP 639-style license fields. This patch
+needs to be removed once no longer necessary because the upstream variant is
+preferred.
+Author: Luci Stanescu <luci@cnix.ro>
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -8,8 +8,8 @@
+ description = "Python library for interacting with the LXD REST API"
+ readme = { file = "README.rst", content-type = "text/x-rst" }
+ requires-python = ">=3.10"
+-license = "Apache-2.0"
+-license-files = ["LICENSE"]
++license = { text = "Apache-2.0" }
++# license-files = ["LICENSE"]
+ authors = [
+     { name = "Paul Hummer and others (see CONTRIBUTORS.rst)", email = "lxd@lists.canonical.com" },
+ ]
