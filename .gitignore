@@ -4,6 +4,7 @@
 *.so
 
 # Packages
+/.pc/
 *.egg
 .eggs
 *.egg-info
