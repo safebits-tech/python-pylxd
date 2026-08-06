@@ -11,9 +11,8 @@
 #    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
 #    License for the specific language governing permissions and limitations
 #    under the License.
-from pylxd import exceptions
-
 from integration.testing import IntegrationTestCase
+from pylxd import exceptions
 
 
 class TestProfiles(IntegrationTestCase):
@@ -39,49 +38,51 @@ class TestProfiles(IntegrationTestCase):
 
     def test_create(self):
         """A profile is created."""
-        name = 'an-profile'
-        config = {'limits.memory': '1GB'}
-        profile = self.client.profiles.create(name, config)
+        name = "an-profile"
+        config = {"limits.memory": "1GB"}
+        description = "Memory limiting profile"
+        profile = self.client.profiles.create(name, config, description=description)
         self.addCleanup(self.delete_profile, name)
 
         self.assertEqual(name, profile.name)
         self.assertEqual(config, profile.config)
+        self.assertEqual(description, profile.description)
 
 
 class TestProfile(IntegrationTestCase):
     """Tests for `Profile`."""
 
     def setUp(self):
-        super(TestProfile, self).setUp()
+        super().setUp()
         name = self.create_profile()
         self.profile = self.client.profiles.get(name)
 
     def tearDown(self):
-        super(TestProfile, self).tearDown()
+        super().tearDown()
         self.delete_profile(self.profile.name)
 
     def test_save(self):
         """A profile is updated."""
-        self.profile.config['limits.memory'] = '16GB'
-        self.profile.save()
+        self.profile.config["limits.memory"] = "16GB"
+        self.profile.save(wait=True)
 
         profile = self.client.profiles.get(self.profile.name)
-        self.assertEqual('16GB', profile.config['limits.memory'])
+        self.assertEqual("16GB", profile.config["limits.memory"])
 
     def test_rename(self):
         """A profile is renamed."""
-        name = 'a-other-profile'
+        name = "a-other-profile"
         self.addCleanup(self.delete_profile, name)
 
-        self.profile.rename(name)
+        self.profile.rename(name, wait=True)
         profile = self.client.profiles.get(name)
 
         self.assertEqual(name, profile.name)
 
     def test_delete(self):
         """A profile is deleted."""
-        self.profile.delete()
+        self.profile.delete(wait=True)
 
         self.assertRaises(
-            exceptions.LXDAPIException,
-            self.client.profiles.get, self.profile.name)
+            exceptions.LXDAPIException, self.client.profiles.get, self.profile.name
+        )

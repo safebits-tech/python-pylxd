@@ -36,5 +36,13 @@ These are the contributors to pylxd according to the Github repository.
  mrtc0            Kohei Morita
  gabrik           Gabriele Baldoni
  felix-engelmann  Felix Engelmann
+ weichweich       ???
+ anneborcherding  Anne Borcherding
+ cpg1111          Christian Grabowski (Canonical)
+ fliiiix          Felix
+ simondeziel      Simon Déziel (Canonical)
+ sparkiegeek      Adam Collard (Canonical)
+ mate-amargo      Juan Alberto Regalado Galvan
+ gajeshbhat       Gajesh Bhat
  ===============  ==================================
 

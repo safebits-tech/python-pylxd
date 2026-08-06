@@ -13,11 +13,57 @@
 #    under the License.
 import json
 
+from pylxd import managers
 from pylxd.models import _model as model
+
+
+class NetworkForward(model.Model):
+    config = model.Attribute()
+    description = model.Attribute()
+    location = model.Attribute()
+    listen_address = model.Attribute()
+    ports = model.Attribute()
+
+    network = model.Parent()
+
+    @classmethod
+    def get(cls, client, network, listen_address):
+        response = client.api.networks[network.name].forwards[listen_address].get()
+        forward = cls(client, network=network, **response.json()["metadata"])
+        return forward
+
+    @classmethod
+    def create(cls, client, network, config):
+        client.api.networks[network.name].forwards.post(json=config)
+
+        return cls(client, network=network, **config)
+
+    def save(self, *args, **kwargs):
+        self.client.assert_has_api_extension("network")
+        super().save(*args, **kwargs)
+
+    @property
+    def api(self):
+        return self.client.api.networks[self.network.name].forwards[self.listen_address]
+
+    def __str__(self):
+        return json.dumps(self.marshall(skip_readonly=False), indent=2)
+
+    def __repr__(self):
+        attrs = []
+        for attribute, value in self.marshall().items():
+            attrs.append(f"{attribute}={json.dumps(value, sort_keys=True)}")
+
+        return f"{self.__class__.__name__}({', '.join(sorted(attrs))})"
+
+
+class NetworkState(model.AttributeDict):
+    """A simple object for representing a network state."""
 
 
 class Network(model.Model):
     """Model representing a LXD network."""
+
     name = model.Attribute()
     description = model.Attribute()
     type = model.Attribute()
@@ -26,6 +72,13 @@ class Network(model.Model):
     locations = model.Attribute(readonly=True)
     managed = model.Attribute(readonly=True)
     used_by = model.Attribute(readonly=True)
+    _endpoint = "networks"
+
+    forwards = model.Manager()
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.forwards = managers.NetworkForwardManager(self.client, self)
 
     @classmethod
     def exists(cls, client, name):
@@ -60,7 +113,7 @@ class Network(model.Model):
         """
         response = client.api.networks[name].get()
 
-        return cls(client, **response.json()['metadata'])
+        return cls(client, **response.json()["metadata"])
 
     @classmethod
     def all(cls, client):
@@ -74,13 +127,13 @@ class Network(model.Model):
         response = client.api.networks.get()
 
         networks = []
-        for url in response.json()['metadata']:
-            name = url.split('/')[-1]
+        for url in response.json()["metadata"]:
+            name = url.split("/")[-1]
             networks.append(cls(client, name=name))
         return networks
 
     @classmethod
-    def create(cls, client, name, description=None, type=None, config=None):
+    def create(cls, client, name, description=None, type=None, config=None, wait=True):
         """
         Create a network.
 
@@ -94,35 +147,78 @@ class Network(model.Model):
         :type type: str
         :param config: additional configuration
         :type config: dict
+        :param wait: If ``True``, wait for any async operation to complete
+            before returning.  On LXD servers that support the
+            ``storage_and_network_operations`` extension this is always
+            forced to ``True`` so that the subsequent :meth:`get` retrieves
+            accurate state.
+        :type wait: bool
         """
-        client.assert_has_api_extension('network')
+        client.assert_has_api_extension("network")
 
-        network = {'name': name}
+        network = {"name": name}
         if description is not None:
-            network['description'] = description
+            network["description"] = description
         if type is not None:
-            network['type'] = type
+            network["type"] = type
         if config is not None:
-            network['config'] = config
-        client.api.networks.post(json=network)
+            network["config"] = config
+        response = client.api.networks.post(json=network)
+        # When the server may return async operations we must always wait
+        # before fetching the newly created network, otherwise we'd race
+        # against an in-progress background operation.
+        if client.has_api_extension("storage_and_network_operations"):
+            wait = True
+        cls._handle_async_response_for_client(client, response, wait)
         return cls.get(client, name)
 
-    def rename(self, new_name):
+    def rename(self, new_name, wait=True):
         """
         Rename a network.
 
         :param new_name: new name of the network
         :type new_name: str
+        :param wait: If ``True``, wait for any async operation to complete
+            before returning.  On LXD servers that support the
+            ``storage_and_network_operations`` extension this is always
+            forced to ``True`` so that the subsequent :meth:`get` retrieves
+            accurate state.
+        :type wait: bool
         :return: Renamed network instance
         :rtype: :class:`Network`
         """
-        self.client.assert_has_api_extension('network')
-        self.client.api.networks.post(json={'name': new_name})
+        self.client.assert_has_api_extension("network")
+        response = self.api.post(json={"name": new_name})
+        # When the server may return async operations we must always wait
+        # before fetching the renamed network, otherwise we'd race against
+        # an in-progress background operation.
+        if self.client.has_api_extension("storage_and_network_operations"):
+            wait = True
+        self._handle_async_response(response, wait)
         return Network.get(self.client, new_name)
 
-    def save(self, *args, **kwargs):
-        self.client.assert_has_api_extension('network')
-        super(Network, self).save(*args, **kwargs)
+    def save(self, wait=False):
+        self.client.assert_has_api_extension("network")
+        # When the server may return async operations we must always wait
+        # before returning, otherwise the caller may observe stale state.
+        if self.client.has_api_extension("storage_and_network_operations"):
+            wait = True
+        super().save(wait=wait)
+
+    def delete(self, wait=False):
+        self.client.assert_has_api_extension("network")
+        # When the server may return async operations we must always wait
+        # before returning, so callers do not race against in-progress
+        # background operations (e.g. immediately recreating the network).
+        if self.client.has_api_extension("storage_and_network_operations"):
+            wait = True
+        super().delete(wait=wait)
+
+    def state(self):
+        """Get network state."""
+        response = self.api.state.get()
+        state = NetworkState(response.json()["metadata"])
+        return state
 
     @property
     def api(self):
@@ -134,8 +230,6 @@ class Network(model.Model):
     def __repr__(self):
         attrs = []
         for attribute, value in self.marshall().items():
-            attrs.append('{}={}'.format(attribute,
-                                        json.dumps(value, sort_keys=True)))
+            attrs.append(f"{attribute}={json.dumps(value, sort_keys=True)}")
 
-        return '{}({})'.format(self.__class__.__name__,
-                               ', '.join(sorted(attrs)))
+        return f"{self.__class__.__name__}({', '.join(sorted(attrs))})"

@@ -11,25 +11,44 @@
 #    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
 #    License for the specific language governing permissions and limitations
 #    under the License.
+
+import os
+
 import pylxd
-import requests
-from requests.packages.urllib3.exceptions import InsecureRequestWarning
-
 from integration.testing import IntegrationTestCase
-
-requests.packages.urllib3.disable_warnings(InsecureRequestWarning)
+from pylxd import exceptions
 
 
 class TestClient(IntegrationTestCase):
     """Tests for `Client`."""
 
     def test_authenticate(self):
-        # This is another test with multiple assertions, as it is a test of
-        # flow, rather than a single source of functionality.
-        client = pylxd.Client('https://127.0.0.1:8443/', verify=False)
+        client = pylxd.Client("https://127.0.0.1:8443/")
+
+        if client.has_api_extension("explicit_trust_token"):
+            secret = os.getenv("LXD_TOKEN")
+        else:
+            secret = "password"
 
         self.assertFalse(client.trusted)
 
-        client.authenticate('password')
+        client.authenticate(secret)
 
         self.assertTrue(client.trusted)
+
+    def test_authenticate_with_project(self):
+        try:
+            client = pylxd.Client("https://127.0.0.1:8443/", project="test-project")
+        except exceptions.ClientConnectionFailed as e:
+            message = str(e)
+            if message == "Remote server doesn't handle projects":
+                self.skipTest(message)
+            raise
+
+        if client.has_api_extension("explicit_trust_token"):
+            secret = os.getenv("LXD_TOKEN")
+        else:
+            secret = "password"
+
+        client.authenticate(secret)
+        self.assertEqual(client.host_info["environment"]["project"], "test-project")

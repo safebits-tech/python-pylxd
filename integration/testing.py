@@ -13,6 +13,7 @@
 #    under the License.
 import random
 import string
+import time
 import unittest
 import uuid
 
@@ -25,16 +26,16 @@ class IntegrationTestCase(unittest.TestCase):
     """A base test case for pylxd integration tests."""
 
     def setUp(self):
-        super(IntegrationTestCase, self).setUp()
+        super().setUp()
         self.client = Client()
         self.lxd = self.client.api
 
     def generate_object_name(self):
         """Generate a random object name."""
         # Underscores are not allowed in container names.
-        test = self.id().split('.')[-1].replace('_', '')
-        rando = str(uuid.uuid1()).split('-')[-1]
-        return '{}-{}'.format(test, rando)
+        test = self.id().split(".")[-1].replace("_", "")
+        rando = str(uuid.uuid1()).split("-")[-1]
+        return f"{test}-{rando}"
 
     def create_container(self):
         """Create a container in lxd."""
@@ -42,16 +43,15 @@ class IntegrationTestCase(unittest.TestCase):
 
         name = self.generate_object_name()
         machine = {
-            'name': name,
-            'architecture': '2',
-            'profiles': ['default'],
-            'ephemeral': False,
-            'config': {'limits.cpu': '2'},
-            'source': {'type': 'image',
-                       'alias': alias},
+            "name": name,
+            "architecture": "2",
+            "profiles": ["default"],
+            "ephemeral": False,
+            "config": {"limits.cpu": "2"},
+            "source": {"type": "image", "alias": alias},
         }
-        result = self.lxd['containers'].post(json=machine)
-        operation_uuid = result.json()['operation'].split('/')[-1]
+        result = self.lxd["instances"].post(json=machine)
+        operation_uuid = result.json()["operation"].split("/")[-1]
         result = self.lxd.operations[operation_uuid].wait.get()
 
         self.addCleanup(self.delete_container, name)
@@ -63,21 +63,21 @@ class IntegrationTestCase(unittest.TestCase):
         # To ensure we don't get an infinite loop, let's count.
         count = 0
         try:
-            result = self.lxd['containers'][name].delete()
+            result = self.lxd["instances"][name].delete()
         except exceptions.LXDAPIException as e:
             if e.response.status_code in (400, 404):
                 return
             raise
         while enforce and result.status_code == 404 and count < 10:
             try:
-                result = self.lxd['containers'][name].delete()
+                result = self.lxd["instances"][name].delete()
             except exceptions.LXDAPIException as e:
                 if e.response.status_code in (400, 404):
                     return
                 raise
             count += 1
         try:
-            operation_uuid = result.json()['operation'].split('/')[-1]
+            operation_uuid = result.json()["operation"].split("/")[-1]
             result = self.lxd.operations[operation_uuid].wait.get()
         except KeyError:
             pass  # 404 cases are okay.
@@ -85,20 +85,18 @@ class IntegrationTestCase(unittest.TestCase):
     def create_image(self):
         """Create an image in lxd."""
         path, fingerprint = create_busybox_image()
-        with open(path, 'rb') as f:
+        with open(path, "rb") as f:
             headers = {
-                'X-LXD-Public': '1',
-                }
+                "X-LXD-Public": "1",
+            }
             response = self.lxd.images.post(data=f.read(), headers=headers)
-        operation_uuid = response.json()['operation'].split('/')[-1]
+        operation_uuid = response.json()["operation"].split("/")[-1]
         self.lxd.operations[operation_uuid].wait.get()
 
         alias = self.generate_object_name()
-        response = self.lxd.images.aliases.post(json={
-            'description': '',
-            'target': fingerprint,
-            'name': alias
-            })
+        response = self.lxd.images.aliases.post(
+            json={"description": "", "target": fingerprint, "name": alias}
+        )
 
         self.addCleanup(self.delete_image, fingerprint)
         return fingerprint, alias
@@ -115,11 +113,8 @@ class IntegrationTestCase(unittest.TestCase):
     def create_profile(self):
         """Create a profile."""
         name = self.generate_object_name()
-        config = {'limits.memory': '1GB'}
-        self.lxd.profiles.post(json={
-            'name': name,
-            'config': config
-            })
+        config = {"limits.memory": "1GB"}
+        self.lxd.profiles.post(json={"name": name, "config": config})
         return name
 
     def delete_profile(self, name):
@@ -131,20 +126,85 @@ class IntegrationTestCase(unittest.TestCase):
                 return
             raise
 
+    def create_project(self):
+        """Create a project."""
+        name = self.generate_object_name()
+        self.lxd.projects.post(json={"name": name})
+        return name
+
+    def delete_project(self, name):
+        """Delete a project."""
+        try:
+            self.lxd.projects[name].delete()
+        except exceptions.LXDAPIException as e:
+            if e.response.status_code == 404:
+                return
+            raise
+
     def create_network(self):
         # get interface name in format xxx0
-        name = ''.join(random.sample(string.ascii_lowercase, 3)) + '0'
-        self.lxd.networks.post(json={
-            'name': name,
-            'config': {},
-        })
+        name = "".join(random.sample(string.ascii_lowercase, 3)) + "0"
+        self.client.networks.create(name=name)
         return name
 
     def delete_network(self, name):
         try:
-            self.lxd.networks[name].delete()
+            self.client.networks.get(name).delete(wait=True)
         except exceptions.NotFound:
             pass
+
+    def create_storage_pool(self):
+        # create a storage pool in the form of 'xxx1' as a dir.
+        name = "".join(random.sample(string.ascii_lowercase, 3)) + "1"
+        self.client.storage_pools.create(
+            {
+                "config": {},
+                "driver": "dir",
+                "name": name,
+            }
+        )
+        return name
+
+    def delete_storage_pool(self, name):
+        # delete the named storage pool
+        try:
+            self.client.storage_pools.get(name).delete(wait=True)
+        except exceptions.LXDAPIException as e:
+            if "currently in use" in str(e):
+                # If pool is still in use, wait and retry
+                time.sleep(5)  # Longer delay for pool operations
+                try:
+                    self.client.storage_pools.get(name).delete(wait=True)
+                except exceptions.NotFound:
+                    pass
+        except exceptions.NotFound:
+            pass
+
+    def create_storage_volume(self, pool_name, volume_name):
+        pool = self.client.storage_pools.get(pool_name)
+        vol_json = {
+            "config": {},
+            "type": "custom",
+            "name": volume_name,
+        }
+        return pool.volumes.create(vol_json)
+
+    def delete_storage_volume(self, pool_name, volume_name):
+        try:
+            pool = self.client.storage_pools.get(pool_name)
+            pool.volumes.get("custom", volume_name).delete()
+            return True
+        except exceptions.NotFound:
+            return False
+        except exceptions.LXDAPIException as e:
+            if "currently in use" in str(e):
+                # If volume is still in use, wait and retry
+                time.sleep(3)
+                try:
+                    pool.volumes.get("custom", volume_name).delete()
+                    return True
+                except exceptions.NotFound:
+                    return False
 
     def assertCommon(self, response):
         """Assert common LXD responses.
@@ -152,7 +212,9 @@ class IntegrationTestCase(unittest.TestCase):
         LXD responses are relatively standard. This function makes assertions
         to all those standards.
         """
-        self.assertEqual(response.status_code, response.json()['status_code'])
+        response_json = response.json()
+        self.assertEqual(response.status_code, response_json["status_code"])
         self.assertEqual(
-            ['metadata', 'operation', 'status', 'status_code', 'type'],
-            sorted(response.json().keys()))
+            ["metadata", "operation", "status", "status_code", "type"],
+            sorted(response_json.keys()),
+        )

@@ -12,44 +12,23 @@
 #    License for the specific language governing permissions and limitations
 #    under the License.
 
-import random
-import string
 import unittest
 
-import six
-
-from integration.testing import IntegrationTestCase
 import pylxd.exceptions as exceptions
+from integration.testing import IntegrationTestCase
 
 
 class StorageTestCase(IntegrationTestCase):
-
     def setUp(self):
-        super(StorageTestCase, self).setUp()
+        super().setUp()
 
-        if not self.client.has_api_extension('storage'):
-            self.skipTest('Required LXD API extension not available!')
-
-    def create_storage_pool(self):
-        # create a storage pool in the form of 'xxx1' as a dir.
-        name = ''.join(random.sample(string.ascii_lowercase, 3)) + '1'
-        self.lxd.storage_pools.post(json={
-            "config": {},
-            "driver": "dir",
-            "name": name,
-        })
-        return name
-
-    def delete_storage_pool(self, name):
-        # delete the named storage pool
-        try:
-            self.lxd.storage_pools[name].delete()
-        except exceptions.NotFound:
-            pass
+        if not self.client.has_api_extension("storage"):
+            self.skipTest("Required 'storage' LXD API extension not available!")
 
 
 class TestStoragePools(StorageTestCase):
     """Tests for :py:class:`pylxd.models.storage_pools.StoragePools"""
+
     # note create and delete are tested in every method
 
     def test_get(self):
@@ -83,6 +62,7 @@ class TestStoragePools(StorageTestCase):
 
         storage_pool = self.client.storage_pools.get(name)
         new_desc = "new description"
+        self.assertNotEqual(storage_pool.description, new_desc)
         put_object = {
             "description": new_desc,
             "config": storage_pool.config,
@@ -92,22 +72,20 @@ class TestStoragePools(StorageTestCase):
         p = self.client.storage_pools.get(name)
         self.assertEqual(p.description, new_desc)
 
-    # can't test this as patch doesn't seem to work for storage pools.
-    # Need to wait until bug: https://github.com/lxc/lxd/issues/4709
-    # fix is released.
-    @unittest.skip("Can't test until fix to lxd bug #4709 is released")
     def test_patch(self):
         name = self.create_storage_pool()
         self.addCleanup(self.delete_storage_pool, name)
 
-        desc = "My storage pool"
         storage_pool = self.client.storage_pools.get(name)
-        patch = {"description": "hello world"}
-        storage_pool.patch(patch)
-        self.assertEqual(storage_pool.description, desc)
-
+        new_desc = "new description"
+        self.assertNotEqual(storage_pool.description, new_desc)
+        patch_object = {
+            "description": new_desc,
+        }
+        storage_pool.patch(patch_object)
+        self.assertEqual(storage_pool.description, new_desc)
         p = self.client.storage_pools.get(name)
-        self.assertEqual(p.description, "hello world")
+        self.assertEqual(p.description, new_desc)
 
 
 class TestStorageResources(StorageTestCase):
@@ -126,39 +104,16 @@ class TestStorageResources(StorageTestCase):
 
 class TestStorageVolume(StorageTestCase):
     """Tests for :py:class:`pylxd.models.storage_pools.StorageVolume"""
-    # note create and delete are tested in every method
-
-    def create_storage_volume(self, pool):
-        # note 'pool' needs to be storage_pool object or a string
-        if isinstance(pool, six.string_types):
-            pool = self.client.storage_pools.get(pool)
-        vol_input = {
-            "config": {},
-            "type": "custom",
-            # "pool": name,
-            "name": "vol1",
-        }
-        volume = pool.volumes.create(vol_input)
-        return volume
-
-    def delete_storage_volume(self, pool, volume):
-        # pool is either string or storage_pool object
-        # volume is either a string of storage_pool object
-        if isinstance(volume, six.string_types):
-            if isinstance(pool, six.string_types):
-                pool = self.client.storage_pools.get(pool)
-            volume = pool.volumes.get('custom', volume)
-        volume.delete()
 
     def test_create_and_get_and_delete(self):
         pool_name = self.create_storage_pool()
         self.addCleanup(self.delete_storage_pool, pool_name)
-
         storage_pool = self.client.storage_pools.get(pool_name)
-        volume = self.create_storage_volume(storage_pool)
+
+        volume = self.create_storage_volume(pool_name, "vol1")
         vol_copy = storage_pool.volumes.get("custom", "vol1")
         self.assertEqual(vol_copy.name, volume.name)
-        volume.delete()
+        volume.delete(wait=True)
 
     @unittest.skip("Can't test PUT on volumes as it doesn't make sense yet")
     def test_put(self):
@@ -173,3 +128,79 @@ class TestStorageVolume(StorageTestCase):
         # as we're not using ZFS (and can't in these integration tests) we
         # can't really patch anything on a dir volume.
         pass
+
+
+class TestStorageVolumeSnapshot(StorageTestCase):
+    """Tests for :py:class:`pylxd.models.storage_pool.StorageVolumeSnapshot"""
+
+    def setUp(self):
+        super().setUp()
+
+        if not self.client.has_api_extension("storage_api_volume_snapshots"):
+            self.skipTest(
+                "Required 'storage_api_volume_snapshots' LXD API extension not available!"
+            )
+
+    def test_create_get_restore_delete_volume_snapshot(self):
+        # Create pool and volume
+        pool = self.create_storage_pool()
+        self.addCleanup(self.delete_storage_pool, pool)
+
+        volume = self.create_storage_volume(pool, "vol1")
+        self.addCleanup(self.delete_storage_volume, pool, "vol1")
+
+        # Create a few snapshots
+        first_snapshot = volume.snapshots.create(wait=True)
+        self.assertEqual(first_snapshot.name, "snap0")
+
+        second_snapshot = volume.snapshots.create(wait=True)
+        self.assertEqual(second_snapshot.name, "snap1")
+
+        # Try restoring the volume from one of the snapshots
+        first_snapshot.restore(wait=True)
+
+        # Create new snapshot with defined name and expiration date
+        custom_snapshot_name = "custom-snapshot"
+        custom_snapshot_expiry_date = "2183-06-16T00:00:00Z"
+
+        custom_snapshot = volume.snapshots.create(
+            name=custom_snapshot_name, expires_at=custom_snapshot_expiry_date, wait=True
+        )
+        self.assertEqual(custom_snapshot.name, custom_snapshot_name)
+        self.assertEqual(custom_snapshot.expires_at, custom_snapshot_expiry_date)
+
+        # Get all snapshots from the volume
+        all_snapshots = volume.snapshots.all()
+        self.assertEqual(len(all_snapshots), 3)
+
+        for snapshot_name in ["snap0", "snap1", custom_snapshot_name]:
+            self.assertIn(snapshot_name, all_snapshots)
+
+        # Delete a snapshot
+        second_snapshot.delete(wait=True)
+        self.assertFalse(volume.snapshots.exists(second_snapshot.name))
+
+        self.assertRaises(exceptions.NotFound, volume.snapshots.get, "snap1")
+
+        all_snapshots = volume.snapshots.all()
+        self.assertEqual(len(all_snapshots), 2)
+
+        for snapshot_name in ["snap0", custom_snapshot_name]:
+            self.assertIn(snapshot_name, all_snapshots)
+
+        self.assertFalse("snap1" in all_snapshots)
+
+        # Test getting all snapshots with recursion
+        all_snapshots = volume.snapshots.all(use_recursion=True)
+        self.assertEqual(first_snapshot, all_snapshots[0])
+        self.assertEqual(custom_snapshot, all_snapshots[1])
+
+        # Change snapshot values
+        first_snapshot.rename("first", wait=True)
+        self.assertFalse(volume.snapshots.exists("snap0"))
+        self.assertRaises(exceptions.NotFound, volume.snapshots.get, "snap0")
+
+        new_description = "first snapshot"
+        first_snapshot.description = new_description
+        first_snapshot.save(wait=True)
+        self.assertEqual(volume.snapshots.get("first").description, new_description)

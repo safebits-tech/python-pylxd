@@ -14,15 +14,23 @@
 import os
 import warnings
 
-import six
-
 from pylxd import exceptions
-
 
 MISSING = object()
 
 
-class Attribute(object):
+class AttributeDict:
+    """Wrap a dict making keys accessible as attributes."""
+
+    def __init__(self, dct):
+        for key, value in dct.items():
+            setattr(self, key, value)
+
+    def __iter__(self):
+        return iter(self.__dict__.items())
+
+
+class Attribute:
     """A metadata class for model attributes."""
 
     def __init__(self, validator=None, readonly=False, optional=False):
@@ -31,7 +39,7 @@ class Attribute(object):
         self.optional = optional
 
 
-class Manager(object):
+class Manager:
     """A manager declaration.
 
     This class signals to the model that it will have a Manager
@@ -39,7 +47,7 @@ class Manager(object):
     """
 
 
-class Parent(object):
+class Parent:
     """A parent declaration.
 
     Child managers must keep a reference to their parent.
@@ -54,34 +62,38 @@ class ModelType(type):
     """
 
     def __new__(cls, name, bases, attrs):
-        if '__slots__' in attrs and name != 'Model':  # pragma: no cover
-            raise TypeError('__slots__ should not be specified.')
+        if "__slots__" in attrs and name != "Model":  # pragma: no cover
+            raise TypeError("__slots__ should not be specified.")
         attributes = {}
         for_removal = []
         managers = []
 
+        for base in bases:
+            if hasattr(base, "__attributes__"):
+                attributes.update(base.__attributes__)
+
         for key, val in attrs.items():
-            if type(val) == Attribute:
+            if isinstance(val, Attribute):
                 attributes[key] = val
                 for_removal.append(key)
-            if type(val) in (Manager, Parent):
+            if isinstance(val, Manager) or isinstance(val, Parent):
                 managers.append(key)
                 for_removal.append(key)
         for key in for_removal:
             del attrs[key]
 
         slots = list(attributes.keys())
-        if '__slots__' in attrs:
-            slots = slots + attrs['__slots__']
+        if "__slots__" in attrs:
+            slots = slots + attrs["__slots__"]
         for base in bases:
-            if '__slots__' in dir(base):
+            if "__slots__" in dir(base):
                 slots = slots + base.__slots__
         if len(managers) > 0:
             slots = slots + managers
-        attrs['__slots__'] = slots
-        attrs['__attributes__'] = attributes
+        attrs["__slots__"] = slots
+        attrs["__attributes__"] = attributes
 
-        return super(ModelType, cls).__new__(cls, name, bases, attrs)
+        return super().__new__(cls, name, bases, attrs)
 
 
 # Global used to record which warnings have been issues already for unknown
@@ -89,8 +101,7 @@ class ModelType(type):
 _seen_attribute_warnings = set()
 
 
-@six.add_metaclass(ModelType)
-class Model(object):
+class Model(metaclass=ModelType):
     """A Base LXD object model.
 
     Objects fetched from the LXD API have state, which allows
@@ -112,8 +123,9 @@ class Model(object):
     'none', or always displayed by setting the PYLXD_WARNINGS variable to
     'always'.
     """
+
     NotFound = exceptions.NotFound
-    __slots__ = ['client', '__dirty__']
+    __slots__ = ["client", "__dirty__"]
 
     def __init__(self, client, **kwargs):
         self.__dirty__ = set()
@@ -123,28 +135,26 @@ class Model(object):
             try:
                 setattr(self, key, val)
             except AttributeError:
-                global _seen_attribute_warnings
-                env = os.environ.get('PYLXD_WARNINGS', '').lower()
-                item = "{}.{}".format(self.__class__.__name__, key)
-                if env != 'always' and item in _seen_attribute_warnings:
+                env = os.environ.get("PYLXD_WARNINGS", "").lower()
+                item = f"{self.__class__.__name__}.{key}"
+                if env != "always" and item in _seen_attribute_warnings:
                     continue
                 _seen_attribute_warnings.add(item)
-                if env == 'none':
+                if env == "none":
                     continue
                 warnings.warn(
-                    'Attempted to set unknown attribute "{}" '
-                    'on instance of "{}"'.format(
-                        key, self.__class__.__name__
-                    ))
+                    f'Attempted to set unknown attribute "{key}" '
+                    f'on instance of "{self.__class__.__name__}"'
+                )
         self.__dirty__.clear()
 
     def __getattribute__(self, name):
         try:
-            return super(Model, self).__getattribute__(name)
+            return super().__getattribute__(name)
         except AttributeError:
             if name in self.__attributes__:
                 self.sync()
-                return super(Model, self).__getattribute__(name)
+                return super().__getattribute__(name)
             else:
                 raise
 
@@ -156,7 +166,26 @@ class Model(object):
                 if attribute.validator is not type(value):
                     value = attribute.validator(value)
             self.__dirty__.add(name)
-        return super(Model, self).__setattr__(name, value)
+        return super().__setattr__(name, value)
+
+    def __iter__(self):
+        for attr in self.__attributes__.keys():
+            yield attr, getattr(self, attr)
+
+    def __eq__(self, other):
+        if other.__class__ != self.__class__:
+            return False
+
+        for attr in self.__attributes__.keys():
+            if not hasattr(self, attr) and not hasattr(other, attr):
+                continue
+            try:
+                if self.__getattribute__(attr) != other.__getattribute__(attr):
+                    return False
+            except AttributeError:
+                return False
+
+        return True
 
     @property
     def dirty(self):
@@ -173,12 +202,11 @@ class Model(object):
         # XXX: rockstar (25 Jun 2016) - This has the potential to step
         # on existing attributes.
         response = self.api.get()
-        payload = response.json()['metadata']
+        payload = response.json()["metadata"]
         for key, val in payload.items():
             if key not in self.__dirty__ or rollback:
                 try:
                     setattr(self, key, val)
-                    self.__dirty__.remove(key)
                 except AttributeError:
                     # We have received an attribute from the server that we
                     # don't support in our model. Ignore this error, it
@@ -197,6 +225,37 @@ class Model(object):
         """Reset the object from the server."""
         return self.sync(rollback=True)
 
+    def _handle_async_response(self, response, wait):
+        """Handle async response if wait is True.
+
+        :param response: The HTTP response object
+        :param wait: If True, wait for async operations to complete
+        """
+        if not wait:
+            return
+
+        response_json = response.json()
+        if response_json["type"] == "async":
+            self.client.operations.wait_for_operation(response_json["operation"])
+
+    @classmethod
+    def _handle_async_response_for_client(cls, client, response, wait):
+        """Handle async response if wait is True - class method version.
+
+        :param client: The LXD client instance
+        :param response: The HTTP response object
+        :param wait: If True, wait for async operations to complete
+        """
+        if not wait:
+            # If not waiting, just validate the response was accepted
+            if response.status_code not in (200, 201, 202):
+                raise exceptions.LXDAPIException(response)
+            return
+
+        response_json = response.json()
+        if response_json["type"] == "async":
+            client.operations.wait_for_operation(response_json["operation"])
+
     def save(self, wait=False):
         """Save data to the server.
 
@@ -207,18 +266,16 @@ class Model(object):
         marshalled = self.marshall()
         response = self.api.put(json=marshalled)
 
-        if response.json()['type'] == 'async' and wait:
-            self.client.operations.wait_for_operation(
-                response.json()['operation'])
+        # Use helper method for JSON parsing
+        self._handle_async_response(response, wait)
         self.__dirty__.clear()
 
     def delete(self, wait=False):
         """Delete an object from the server."""
         response = self.api.delete()
 
-        if response.json()['type'] == 'async' and wait:
-            self.client.operations.wait_for_operation(
-                response.json()['operation'])
+        # Use helper method for JSON parsing
+        self._handle_async_response(response, wait)
         self.client = None
 
     def marshall(self, skip_readonly=True):
@@ -228,13 +285,29 @@ class Model(object):
             if attr.readonly and skip_readonly:
                 continue
             if (not attr.optional) or (  # pragma: no branch
-                    attr.optional and hasattr(self, key)):
+                attr.optional and hasattr(self, key)
+            ):
                 val = getattr(self, key)
                 # Don't send back to the server an attribute it doesn't
                 # support.
                 if val is not MISSING:
                     marshalled[key] = val
         return marshalled
+
+    def post(self, json=None, wait=False):
+        """Access the POST method directly for the object.
+
+        :param wait: If wait is True, then wait here until the operation
+            completes.
+        :type wait: bool
+        :param json: Dictionary that the represents the request body used on the POST method.
+        :type wait: dict
+        :raises: :class:`pylxd.exception.LXDAPIException` on error
+        """
+        response = self.api.post(json=json)
+
+        # Use helper method for JSON parsing
+        self._handle_async_response(response, wait)
 
     def put(self, put_object, wait=False):
         """Access the PUT method directly for the object.
@@ -245,19 +318,31 @@ class Model(object):
 
         This method allows arbitrary puts to be attempted on the object (thus
         by passing the API attributes), but syncs the object overwriting any
-        changes that may have been made to it.For a raw object return, see
-        `raw_put`, which does not modify the object, and returns nothing.
+        changes that may have been made to it.  For a fire-and-forget PUT with
+        no sync back, see `raw_put`.
 
         The `put_object` is the dictionary keys in the json object that is sent
         to the server for the API endpoint for the model.
 
-        :param wait: If wait is True, then wait here until the operation
-            completes.
-        :type wait: bool
+        .. note::
+            When the server supports the ``storage_and_network_operations`` API
+            extension, operations may be asynchronous.  In that case the
+            operation is always awaited before :meth:`sync` re-fetches the
+            object state, regardless of the ``wait`` argument.
+
         :param put_object: jsonable dictionary to use as the PUT json object.
         :type put_object: dict
+        :param wait: If ``True``, wait for any async operation to complete
+            before returning.  On LXD servers that support the
+            ``storage_and_network_operations`` extension this is always
+            forced to ``True`` so that :meth:`sync` retrieves accurate state.
+        :type wait: bool
         :raises: :class:`pylxd.exception.LXDAPIException` on error
         """
+        # When the server may return async operations we must always wait
+        # before syncing, otherwise we'd fetch stale state.
+        if self.client.has_api_extension("storage_and_network_operations"):
+            wait = True
         self.raw_put(put_object, wait)
         self.sync(rollback=True)
 
@@ -278,9 +363,8 @@ class Model(object):
         """
         response = self.api.put(json=put_object)
 
-        if response.json()['type'] == 'async' and wait:
-            self.client.operations.wait_for_operation(
-                response.json()['operation'])
+        # Use helper method for JSON parsing
+        self._handle_async_response(response, wait)
 
     def patch(self, patch_object, wait=False):
         """Access the PATCH method directly for the object.
@@ -291,19 +375,31 @@ class Model(object):
 
         This method allows arbitrary patches to be attempted on the object
         (thus by passing the API attributes), but syncs the object overwriting
-        any changes that may have been made to it.  For a raw object return,
-        see `raw_patch`, which does not modify the object, and returns nothing.
+        any changes that may have been made to it.  For a fire-and-forget PATCH
+        with no sync back, see `raw_patch`.
 
         The `patch_object` is the dictionary keys in the json object that is
         sent to the server for the API endpoint for the model.
 
-        :param wait: If wait is True, then wait here until the operation
-            completes.
-        :type wait: bool
-        :param patch_object: jsonable dictionary to use as the PUT json object.
+        .. note::
+            When the server supports the ``storage_and_network_operations`` API
+            extension, operations may be asynchronous.  In that case the
+            operation is always awaited before :meth:`sync` re-fetches the
+            object state, regardless of the ``wait`` argument.
+
+        :param patch_object: jsonable dictionary to use as the PATCH json object.
         :type patch_object: dict
+        :param wait: If ``True``, wait for any async operation to complete
+            before returning.  On LXD servers that support the
+            ``storage_and_network_operations`` extension this is always
+            forced to ``True`` so that :meth:`sync` retrieves accurate state.
+        :type wait: bool
         :raises: :class:`pylxd.exception.LXDAPIException` on error
         """
+        # When the server may return async operations we must always wait
+        # before syncing, otherwise we'd fetch stale state.
+        if self.client.has_api_extension("storage_and_network_operations"):
+            wait = True
         self.raw_patch(patch_object, wait)
         self.sync(rollback=True)
 
@@ -325,6 +421,5 @@ class Model(object):
         """
         response = self.api.patch(json=patch_object)
 
-        if response.json()['type'] == 'async' and wait:
-            self.client.operations.wait_for_operation(
-                response.json()['operation'])
+        # Use helper method for JSON parsing
+        self._handle_async_response(response, wait)

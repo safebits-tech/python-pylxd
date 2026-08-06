@@ -1,40 +1,60 @@
+import json
+import re
 import unittest
 
-import mock_services
+import requests_mock
 
 from pylxd.client import Client
 from pylxd.tests import mock_lxd
-
-
-def requires_ws4py(f):
-    """Marks a test as requiring ws4py.
-
-    As ws4py is an optional dependency, some tests should
-    be skipped, as they won't run properly if ws4py is not
-    installed.
-    """
-    try:
-        import ws4py  # NOQA
-        return f
-    except ImportError:
-        return unittest.skip('ws4py is not installed')(f)
 
 
 class PyLXDTestCase(unittest.TestCase):
     """A test case for handling mocking of LXD services."""
 
     def setUp(self):
-        mock_services.update_http_rules(mock_lxd.RULES)
-        mock_services.start_http_mock()
+        self.requests_mock = requests_mock.Mocker()
+        self.add_rules(mock_lxd.RULES)
+        self.requests_mock.start()
 
-        self.client = Client(endpoint='http://pylxd.test')
+        self.client = Client(endpoint="http://pylxd.test")
 
     def tearDown(self):
-        mock_services.stop_http_mock()
+        self.requests_mock.stop()
 
     def add_rule(self, rule):
         """Add a rule to the mock LXD service."""
-        mock_services.update_http_rules([rule])
+        self.requests_mock.register_uri(
+            rule["method"],
+            re.compile(rule["url"]),
+            text=rule.get("text"),
+            status_code=rule.get("status_code", 200),
+            json=rule.get("json"),
+            headers=rule.get("headers", {}),
+        )
 
     def add_rules(self, rules):
-        mock_services.update_http_rules(rules)
+        for rule in rules:
+            self.add_rule(rule)
+
+
+def add_api_extension_helper(obj, extensions):
+    obj.add_rule(
+        {
+            "text": json.dumps(
+                {
+                    "type": "sync",
+                    "metadata": {
+                        "auth": "trusted",
+                        "environment": {
+                            "certificate": "an-pem-cert",
+                        },
+                        "api_extensions": extensions,
+                    },
+                }
+            ),
+            "method": "GET",
+            "url": r"^http://pylxd.test/1.0$",
+        }
+    )
+    # Update hostinfo
+    obj.client.host_info = obj.client.api.get().json()["metadata"]
